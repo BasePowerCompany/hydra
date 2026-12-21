@@ -40,6 +40,32 @@ func NewDefaultJWTSigner(r InternalRegistry, setID string) *DefaultJWTSigner {
 	return j
 }
 
+// Decode verifies with the set's key named by the token's kid, so tokens signed before a signing-key change stay valid while that key is in the set.
+func (j *DefaultJWTSigner) Decode(ctx context.Context, token string) (*jwt.Token, error) {
+	return jwt.ParseWithClaims(token, jwt.MapClaims{}, func(t *jwt.Token) (any, error) {
+		if kid, _ := t.Header["kid"].(string); kid != "" {
+			if set, err := j.r.KeyManager().GetKey(ctx, j.setID, kid); err == nil && len(set.Keys) > 0 {
+				if pub := josex.ToPublicKey(&set.Keys[0]); pub.Key != nil {
+					return pub.Key, nil
+				}
+			}
+		}
+		current, err := j.GetPublicKey(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return current.Key, nil
+	})
+}
+
+// Validate validates a token like Decode and returns its signature.
+func (j *DefaultJWTSigner) Validate(ctx context.Context, token string) (string, error) {
+	if _, err := j.Decode(ctx, token); err != nil {
+		return "", err
+	}
+	return j.GetSignature(ctx, token)
+}
+
 func (j *DefaultJWTSigner) getKeys(ctx context.Context) (private *jose.JSONWebKey, err error) {
 	private, err = GetOrGenerateKeys(ctx, j.r, j.setID, string(jose.RS256))
 	if err == nil {

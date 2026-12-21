@@ -42,6 +42,7 @@ func TestJWTStrategy(t *testing.T) {
 
 			kidFoo, err := s.GetPublicKeyID(context.Background())
 			assert.NoError(t, err)
+			signedByFoo := a
 
 			_, err = m.GenerateAndPersistKeySet(context.Background(), "foo-set", "bar", alg, "sig")
 			require.NoError(t, err)
@@ -60,6 +61,21 @@ func TestJWTStrategy(t *testing.T) {
 
 			kidBar, err := s.GetPublicKeyID(context.Background())
 			assert.NoError(t, err)
+
+			// A token signed before the rotation still verifies by its kid.
+			_, err = s.Validate(context.Background(), signedByFoo)
+			require.NoError(t, err)
+			decoded, err := s.Decode(context.Background(), signedByFoo)
+			require.NoError(t, err)
+			assert.Equal(t, "bar", decoded.Claims["foo"])
+
+			// A kid that names a key of this set does not admit a token signed by another set's key.
+			_, err = m.GenerateAndPersistKeySet(context.Background(), "other-set", "foo", alg, "sig")
+			require.NoError(t, err)
+			forged, _, err := NewDefaultJWTSigner(reg, "other-set").Generate(context.Background(), jwt.MapClaims{"foo": "bar"}, &jwt.Headers{})
+			require.NoError(t, err)
+			_, err = s.Validate(context.Background(), forged)
+			require.Error(t, err)
 
 			assert.Equal(t, "foo", kidFoo)
 			assert.Equal(t, "bar", kidBar)
