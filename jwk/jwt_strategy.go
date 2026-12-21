@@ -40,15 +40,18 @@ func NewDefaultJWTSigner(r InternalRegistry, setID string) *DefaultJWTSigner {
 	return j
 }
 
-// Decode verifies with the set's key named by the token's kid, so tokens signed before a signing-key change stay valid while that key is in the set.
+// Decode verifies with the set's key named by the token's kid, so tokens signed before a signing-key change stay valid while that key is in the set. A token without a kid is checked against the current key.
 func (j *DefaultJWTSigner) Decode(ctx context.Context, token string) (*jwt.Token, error) {
 	return jwt.ParseWithClaims(token, jwt.MapClaims{}, func(t *jwt.Token) (any, error) {
 		if kid, _ := t.Header["kid"].(string); kid != "" {
-			if set, err := j.r.KeyManager().GetKey(ctx, j.setID, kid); err == nil && len(set.Keys) > 0 {
-				if pub := josex.ToPublicKey(&set.Keys[0]); pub.Key != nil {
-					return pub.Key, nil
-				}
+			set, err := j.r.KeyManager().GetKey(ctx, j.setID, kid)
+			if err != nil {
+				return nil, err
 			}
+			if len(set.Keys) == 0 {
+				return nil, errors.Errorf("no key %q in set %q", kid, j.setID)
+			}
+			return josex.ToPublicKey(&set.Keys[0]).Key, nil
 		}
 		current, err := j.GetPublicKey(ctx)
 		if err != nil {

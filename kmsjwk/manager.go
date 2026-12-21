@@ -341,19 +341,15 @@ func (m *Manager) GetKey(ctx context.Context, set, kid string) (*jose.JSONWebKey
 			return &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{k}}, nil
 		}
 	}
-	if m.fallback != nil {
-		sqlSet, err := m.fallback.GetKey(ctx, set, kid)
-		if err != nil {
-			return nil, err
+	// The cached set keeps token verification, and any request with an unknown kid, off Postgres.
+	sqlKeys, err := m.loadFallback(ctx, set)
+	if err != nil {
+		return nil, err
+	}
+	for _, k := range sqlKeys {
+		if k.KeyID == kid {
+			return &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{k}}, nil
 		}
-		if m.publishOnly {
-			return sqlSet, nil
-		}
-		pubKeys := make([]jose.JSONWebKey, len(sqlSet.Keys))
-		for i, k := range sqlSet.Keys {
-			pubKeys[i] = toPublicJWK(k)
-		}
-		return &jose.JSONWebKeySet{Keys: pubKeys}, nil
 	}
 	return nil, m.notFoundErr
 }

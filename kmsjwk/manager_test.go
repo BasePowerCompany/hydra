@@ -71,6 +71,7 @@ type fakeFallback struct {
 	sets           map[string]*jose.JSONWebKeySet
 	generate       *rsa.PrivateKey
 	getKeySetCalls atomic.Int32
+	getKeyCalls    atomic.Int32
 }
 
 func (f *fakeFallback) GenerateAndPersistKeySet(_ context.Context, set, kid, alg, use string) (*jose.JSONWebKeySet, error) {
@@ -93,6 +94,7 @@ func (f *fakeFallback) UpdateKeySet(_ context.Context, _ string, _ *jose.JSONWeb
 }
 
 func (f *fakeFallback) GetKey(_ context.Context, set, kid string) (*jose.JSONWebKeySet, error) {
+	f.getKeyCalls.Add(1)
 	s, ok := f.sets[set]
 	if !ok {
 		return nil, errNotFound
@@ -497,6 +499,9 @@ func TestGetKeyAndNotFound(t *testing.T) {
 
 	if _, err := mgr.GetKey(ctx, "hydra.openid.id-token", "unknown-kid"); !errors.Is(err, errNotFound) {
 		t.Fatalf("expected errNotFound with fallback, got %v", err)
+	}
+	if got, gotSet := fallback.getKeyCalls.Load(), fallback.getKeySetCalls.Load(); got != 0 || gotSet != 1 {
+		t.Fatalf("expected lookups served from one cached set load, got GetKey=%d GetKeySet=%d", got, gotSet)
 	}
 
 	noFallbackMgr, err := NewManager(kmsClient, map[string][]string{
