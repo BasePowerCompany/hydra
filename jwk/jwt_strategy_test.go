@@ -69,6 +69,17 @@ func TestJWTStrategy(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, "bar", decoded.Claims["foo"])
 
+			// A session stored before the rotation carries the old kid; a token refreshed from it names the key that signed it.
+			staleHeader := &jwt.Headers{Extra: map[string]interface{}{"kid": "foo"}}
+			refreshed, _, err := s.Generate(context.Background(), jwt.MapClaims{"foo": "bar"}, staleHeader)
+			require.NoError(t, err)
+			token, err = base64.RawStdEncoding.DecodeString(strings.Split(refreshed, ".")[0])
+			require.NoError(t, err)
+			assert.Equal(t, "bar", gjson.GetBytes(token, "kid").String())
+			_, err = s.Validate(context.Background(), refreshed)
+			assert.NoError(t, err)
+			assert.Equal(t, "foo", staleHeader.Extra["kid"])
+
 			// A kid that names a key of this set does not admit a token signed by another set's key.
 			_, err = m.GenerateAndPersistKeySet(context.Background(), "other-set", "foo", alg, "sig")
 			require.NoError(t, err)
