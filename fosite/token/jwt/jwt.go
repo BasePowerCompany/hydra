@@ -148,6 +148,10 @@ func generateToken(claims MapClaims, header Mapper, signingMethod jose.Signature
 
 	token := NewWithClaims(signingMethod, claims)
 	token.Header = assign(token.Header, header.ToMap())
+	// The header can come from a session stored before a key rotation, so kid must name the key that signs now.
+	if key, ok := privateKey.(*jose.JSONWebKey); ok && key.KeyID != "" {
+		token.Header["kid"] = key.KeyID
+	}
 
 	rawToken, err = token.SignedString(privateKey)
 	if err != nil {
